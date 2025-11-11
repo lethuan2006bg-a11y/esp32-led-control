@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Điều khiển LED ESP32</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+  /* ===== BODY ===== */
+  body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background: linear-gradient(135deg, #ff9a9e, #fad0c4);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    margin: 0;
+  }
+
+  /* ===== CARD ===== */
+  .card {
+    background: #fff;
+    border-radius: 25px;
+    padding: 50px 40px;
+    max-width: 500px;
+    width: 90%;
+    text-align: center;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+  }
+  .card:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 25px 50px rgba(0,0,0,0.3);
+  }
+
+  h1 {
+    margin-bottom: 30px;
+    color: #333;
+    font-size: 30px;
+  }
+
+  /* ===== LED ICON ===== */
+  .led {
+    width: 80px;
+    height: 80px;
+    background: #ffcc00;
+    border-radius: 50%;
+    margin: 20px auto;
+    box-shadow: 0 0 30px rgba(255,204,0,0.5);
+    transition: box-shadow 0.2s, transform 0.2s;
+  }
+
+  /* ===== SLIDER ===== */
+  input[type=range] {
+    width: 100%;
+    -webkit-appearance: none;
+    height: 14px;
+    border-radius: 10px;
+    background: #ddd;
+    outline: none;
+    transition: background 0.3s;
+    margin-top: 15px;
+  }
+
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: #ff8c00;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.2);
+    transition: background 0.3s, transform 0.2s;
+  }
+  input[type=range]::-webkit-slider-thumb:hover {
+    background: #e67300;
+    transform: scale(1.1);
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: #ff8c00;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.2);
+    transition: background 0.3s, transform 0.2s;
+  }
+
+  /* ===== BUTTON ===== */
+  #btnConnect {
+    margin-top: 25px;
+    padding: 12px 30px;
+    background: #ff8c00;
+    color: #fff;
+    border: none;
+    border-radius: 12px;
+    cursor: pointer;
+    font-size: 16px;
+    transition: background 0.3s, transform 0.2s;
+  }
+  #btnConnect:hover {
+    background: #e67300;
+    transform: scale(1.05);
+  }
+
+  /* ===== STATUS ===== */
+  #status {
+    font-weight: bold;
+    margin-top: 10px;
+  }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>💡 ESP32 LED Control</h1>
+  <div class="led" id="ledIcon"></div>
+  <p>Device ID: <input id="deviceId" value="esp32_led_01" style="padding:5px;border-radius:5px;border:1px solid #ccc;text-align:center;width:130px;" /></p>
+  <p>Trạng thái MQTT: <span id="status" style="color:red;">Chưa kết nối</span></p>
+  <p>Độ sáng hiện tại: <span id="val">0</span>%</p>
+  <input type="range" min="0" max="100" value="0" id="slider">
+  <br>
+  <button id="btnConnect">Kết nối MQTT</button>
+</div>
+
+<script>
+  let client = null;
+  const statusEl = document.getElementById('status');
+  const slider = document.getElementById('slider');
+  const val = document.getElementById('val');
+  const deviceIdInput = document.getElementById('deviceId');
+  const btn = document.getElementById('btnConnect');
+  const ledIcon = document.getElementById('ledIcon');
+
+  function setStatus(text, color='black'){
+    statusEl.textContent = text;
+    statusEl.style.color = color;
+  }
+
+  function updateLEDAnimation(value){
+    let intensity = value; // 0-100
+    let shadow = intensity * 0.6; // tăng bóng đổ theo độ sáng
+    ledIcon.style.boxShadow = `0 0 ${shadow}px rgba(255,204,0,0.6)`;
+    ledIcon.style.transform = `scale(${0.8 + intensity/200})`;
+    ledIcon.style.background = `rgb(${Math.floor(intensity*2.55)}, ${Math.floor(intensity*2.0)}, 0)`;
+  }
+
+  btn.onclick = () => {
+    if (client && client.connected) {
+      client.end();
+      setStatus('Đã ngắt kết nối','red');
+      btn.textContent = 'Kết nối MQTT';
+      return;
+    }
+
+    client = mqtt.connect('wss://broker.hivemq.com:8884/mqtt');
+
+    client.on('connect', function () {
+      setStatus('✅ Kết nối MQTT','green');
+      btn.textContent = 'Ngắt kết nối';
+      console.log('MQTT connected');
+    });
+
+    client.on('error', function (err) {
+      setStatus('❌ Lỗi MQTT','red');
+      console.error(err);
+    });
+
+    client.on('close', function () {
+      setStatus('⚠️ Đã đóng kết nối','orange');
+      btn.textContent = 'Kết nối MQTT';
+    });
+  };
+
+  slider.oninput = function() {
+    val.innerText = this.value;
+    updateLEDAnimation(this.value);
+    if (client && client.connected) {
+      const topic = 'led/control/' + deviceIdInput.value;
+      client.publish(topic, this.value.toString());
+    }
+  };
+</script>
+</body>
+</html>
